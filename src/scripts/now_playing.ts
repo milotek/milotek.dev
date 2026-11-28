@@ -85,13 +85,15 @@ function formatClock(seconds: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-/** Checks whether a matching MP3 preview exists in the static audio archive. */
-async function findPreviewUrl(
-  trackName: string,
-  artistName: string,
-): Promise<string | undefined> {
-  const filename = `${artistName} - ${trackName}`.replace(/[/\\:*?"<>|]/g, '') + '.m4a';
-  const candidate = AUDIO_ARCHIVE_URL + encodeURIComponent(filename);
+/** Where minipc keeps a track's files in the audio archive, minus the extension. */
+function archiveUrl(track: LastFmTrack): string {
+  const name = `${track.artist['#text']} - ${track.name}`.replace(/[/\\:*?"<>|]/g, '');
+  return AUDIO_ARCHIVE_URL + encodeURIComponent(name);
+}
+
+/** Checks whether a matching preview exists in the static audio archive. */
+async function findPreviewUrl(track: LastFmTrack): Promise<string | undefined> {
+  const candidate = `${archiveUrl(track)}.m4a`;
   const response = await fetch(candidate, {method: 'HEAD'});
   return response.ok ? candidate : undefined;
 }
@@ -368,6 +370,9 @@ function createWaveformPlayer(
     fetch(foundUrl.replace(/m4a$/, 'json'))
       .then((res) => res.json() as Promise<TrackAnalysis>)
       .then((analysis) => {
+        if (previewUrl !== foundUrl) {
+          return;
+        }
         staticShape = analysis.levels;
         beats = analysis.beats;
       })
@@ -462,6 +467,7 @@ async function hydrateWidget(root: HTMLElement): Promise<void> {
 
     const loadPreview = createWaveformPlayer(root, audioEl, strings);
     let current = latest;
+    let hasPreview = false;
 
     const showTrack = (selected: LastFmTrack): void => {
       current = selected;
@@ -473,17 +479,26 @@ async function hydrateWidget(root: HTMLElement): Promise<void> {
       artistEl.textContent = selected.artist['#text'];
 
       const rawCover = selected.image?.find((img) => img.size === 'extralarge')?.['#text'];
+      // SoundCloud scrobbles have no last.fm cover, so use the one minipc saved.
       const coverUrl =
-        rawCover && !rawCover.includes(LASTFM_DEFAULT_COVER_ID) ? rawCover : '';
-      artLink.style.backgroundImage = coverUrl ? `url("${coverUrl}")` : '';
+        rawCover && !rawCover.includes(LASTFM_DEFAULT_COVER_ID)
+          ? rawCover
+          : `${archiveUrl(selected)}.jpg`;
+      artLink.style.backgroundImage = `url("${coverUrl}")`;
       artLink.href = selected.url;
 
-      findPreviewUrl(selected.name, selected.artist['#text']).then(
+      hasPreview = false;
+      findPreviewUrl(selected).then(
         (found) => {
-          loadPreview(found, selected.date ? undefined : liveSince);
+          if (current === selected) {
+            hasPreview = Boolean(found);
+            loadPreview(found, selected.date ? undefined : liveSince);
+          }
         },
         () => {
-          loadPreview(undefined);
+          if (current === selected) {
+            loadPreview(undefined);
+          }
         },
       );
 
@@ -518,7 +533,8 @@ async function hydrateWidget(root: HTMLElement): Promise<void> {
     showTrack(latest);
 
     // Follow the newest listen unless the visitor picked an older one or is
-    // listening to something that isn't live.
+    // listening to something that isn't live. A song minipc hasn't saved yet is
+    // looked up again.
     const player = root.querySelector('.audio-player');
     window.setInterval(() => {
       if (
@@ -530,7 +546,7 @@ async function hydrateWidget(root: HTMLElement): Promise<void> {
       }
       void (async () => {
         const fresh = await fetchRecentTracks(user, apiKey);
-        if (fresh[0] && listenKey(fresh[0]) !== listenKey(tracks[0])) {
+        if (fresh[0] && (!hasPreview || listenKey(fresh[0]) !== listenKey(tracks[0]))) {
           recent = fresh;
           tracks = deduplicateTracks(recent, RECENT_TRACK_COUNT);
           liveSince = await estimateLiveStart(recent, apiKey);
