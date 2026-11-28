@@ -25,6 +25,8 @@ interface NowPlayingStrings {
 interface TrackAnalysis {
   readonly levels: readonly number[];
   readonly beats: readonly number[];
+  /** Precomputed analyser bars, `SPECTRUM_FPS` frames a second, one base64 digit per bar. */
+  readonly spectrum?: string;
 }
 
 const LASTFM_API_URL = 'https://ws.audioscrobbler.com/2.0/';
@@ -38,6 +40,8 @@ const LASTFM_DEFAULT_COVER_ID = '2a96cbd8b46e442fc41c2b86b821562f';
 const LASTFM_FETCH_LIMIT = '50';
 const RECENT_TRACK_COUNT = 10;
 const LIVE_POLL_MS = 30_000;
+const SPECTRUM_FPS = 10;
+const SPECTRUM_DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 /** Keeps only the most recent listen of each unique track, up to `maxCount`. */
 function deduplicateTracks(
@@ -159,6 +163,7 @@ function createWaveformPlayer(
   const peaks = Array<number>(WAVEFORM_BARS).fill(0.25);
   let staticShape: readonly number[] | undefined;
   let beats: readonly number[] = [];
+  let spectrum = '';
   let nextBeatIndex = 0;
   let flash = 0;
   let lastTime = 0;
@@ -191,8 +196,8 @@ function createWaveformPlayer(
     return width > 0 ? Math.min(1, Math.max(0, (event.clientX - left) / width)) : 0;
   };
 
-  const computeTargetHeight = (barIndex: number, nowMs: number): number => {
-    const state = container.dataset.state;
+  /** A bar's analyser level, or the precomputed one at the clock while live and muted. */
+  const getBarLevel = (barIndex: number, state?: string): number | undefined => {
     if (state === 'playing') {
       const start = binEdges[barIndex] ?? 0;
       const end = binEdges[barIndex + 1] ?? start + 1;
@@ -200,13 +205,25 @@ function createWaveformPlayer(
       for (let bin = start; bin < end; bin += 1) {
         sum += bins[bin] ?? 0;
       }
-      const average = sum / Math.max(1, end - start) / 255;
-      const peak = Math.max(average, (peaks[barIndex] ?? 0.25) * 0.995, 0.15);
-      peaks[barIndex] = peak;
-      return Math.max(0.06, (average / peak) ** 2);
+      return sum / Math.max(1, end - start) / 255;
     }
-    if (state === 'live' && staticShape) {
-      return 0.06 + (staticShape[barIndex] ?? 0.5) * (0.3 + 0.7 * flash);
+    if (state === 'live' && spectrum && liveStartMs) {
+      const frame = getLiveTime() * SPECTRUM_FPS;
+      const index = Math.floor(frame);
+      const at = (i: number): number =>
+        Math.max(0, SPECTRUM_DIGITS.indexOf(spectrum[i * WAVEFORM_BARS + barIndex] ?? 'A')) / 63;
+      return at(index) + (at(index + 1) - at(index)) * (frame - index);
+    }
+    return undefined;
+  };
+
+  const computeTargetHeight = (barIndex: number, nowMs: number): number => {
+    const state = container.dataset.state;
+    const level = getBarLevel(barIndex, state);
+    if (level !== undefined) {
+      const peak = Math.max(level, (peaks[barIndex] ?? 0.25) * 0.995, 0.15);
+      peaks[barIndex] = peak;
+      return Math.max(0.06, (level / peak) ** 2);
     }
     if (state !== 'loading' && staticShape) {
       return staticShape[barIndex] ?? 0.1;
@@ -336,6 +353,7 @@ function createWaveformPlayer(
     previewUrl = foundUrl;
     staticShape = undefined;
     beats = [];
+    spectrum = '';
     nextBeatIndex = 0;
     waveform.style.setProperty('--progress', '0');
     currentTimeEl.textContent = formatClock(0);
@@ -375,6 +393,7 @@ function createWaveformPlayer(
         }
         staticShape = analysis.levels;
         beats = analysis.beats;
+        spectrum = analysis.spectrum ?? '';
       })
       .catch(() => {
         // Precomputed waveform and beat metadata are optional.
