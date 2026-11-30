@@ -27,7 +27,7 @@ export const EN_STRINGS = {
   'hero.flip': 'Easter egg #2',
   'hero.swap': 'Easter egg #3',
 
-  'footer.source': 'source',
+  'footer.source': 'sauce',
 
   'home.about': 'about',
   'home.portrait': 'A drawing of me',
