@@ -421,36 +421,18 @@ async function fetchRecentTracks(user: string, apiKey: string): Promise<readonly
 }
 
 /**
- * Estimates when the now-playing track started, in Unix seconds. A scrobble's
- * timestamp is when that track started, so before this one scrobbles it started
- * when the previous one ended.
+ * When the now-playing track started, in Unix seconds, as minipc saw it. last.fm
+ * can't tell: a scrobble only appears part-way through, and skips leave no trace.
  */
-async function estimateLiveStart(
-  recent: readonly LastFmTrack[],
-  apiKey: string,
-): Promise<number | undefined> {
-  const [live, previous] = recent;
+async function fetchLiveStart(recent: readonly LastFmTrack[]): Promise<number | undefined> {
+  const [live] = recent;
   if (!live || live.date) {
     return undefined;
   }
-  if (!previous?.date) {
-    return Date.now() / 1000;
-  }
-  const previousStart = Number(previous.date.uts);
-  if (previous.name === live.name && previous.artist['#text'] === live.artist['#text']) {
-    return previousStart;
-  }
-  const query = new URLSearchParams({
-    method: 'track.getInfo',
-    artist: previous.artist['#text'],
-    track: previous.name,
-    api_key: apiKey,
-    format: 'json',
-  });
-  const info = await fetch(`${LASTFM_API_URL}?${query.toString()}`)
-    .then((res) => res.json() as Promise<{track?: {duration?: string}}>)
+  const saved = await fetch(`${AUDIO_ARCHIVE_URL}live.json`, {cache: 'no-store'})
+    .then((res) => res.json() as Promise<{track: string; since: number}>)
     .catch(() => undefined);
-  return previousStart + Number(info?.track?.duration ?? 0) / 1000;
+  return saved?.track === `${live.artist['#text']} - ${live.name}` ? saved.since : undefined;
 }
 
 /** Identifies one listen, so a live track that gets scrobbled counts as changed. */
@@ -478,7 +460,7 @@ async function hydrateWidget(root: HTMLElement): Promise<void> {
   try {
     let recent = await fetchRecentTracks(user, apiKey);
     let tracks = deduplicateTracks(recent, RECENT_TRACK_COUNT);
-    let liveSince = await estimateLiveStart(recent, apiKey);
+    let liveSince = await fetchLiveStart(recent);
     const latest = tracks[0];
     if (!latest) {
       throw new Error('No recent tracks returned.');
@@ -568,7 +550,7 @@ async function hydrateWidget(root: HTMLElement): Promise<void> {
         if (fresh[0] && (!hasPreview || listenKey(fresh[0]) !== listenKey(tracks[0]))) {
           recent = fresh;
           tracks = deduplicateTracks(recent, RECENT_TRACK_COUNT);
-          liveSince = await estimateLiveStart(recent, apiKey);
+          liveSince = await fetchLiveStart(recent);
           showTrack(tracks[0] ?? fresh[0]);
         }
       })().catch(() => {});
