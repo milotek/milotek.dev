@@ -20,3 +20,16 @@ export function formatLongDate(date: Date, locale: string): string {
     year: 'numeric',
   });
 }
+
+/**
+ * Formats a `Date` as a localized day and short month (e.g. `28 Nov`).
+ *
+ * @param date The date to format.
+ * @param locale A BCP 47 language tag (such as `t('lang')`).
+ */
+export function formatShortDate(date: Date, locale: string): string {
+  return date.toLocaleDateString(locale, {
+    day: 'numeric',
+    month: 'short',
+  });
+}

@@ -2,12 +2,19 @@
 import Tile from '../../components/Tile.astro';
 import {useTranslations} from '../../i18n';
 import Base from '../../layouts/Base.astro';
-import {getPosts} from '../../lib/posts';
-import {formatIsoDate} from '../../lib/time';
+import {getPosts, type BlogPost} from '../../lib/posts';
+import {formatIsoDate, formatShortDate} from '../../lib/time';
 import {url} from '../../lib/url';
 
 const t = useTranslations(Astro.currentLocale);
 const posts = await getPosts();
+
+// Posts are already newest-first, so years come out newest-first too.
+const postsByYear = new Map<number, BlogPost[]>();
+for (const post of posts) {
+  const year = post.published.getUTCFullYear();
+  postsByYear.set(year, [...(postsByYear.get(year) ?? []), post]);
+}
 ---
 
 <Base title={t('blog.title')} description={t('blog.description')}>
@@ -15,166 +22,86 @@ const posts = await getPosts();
     label={t('blog.title')}
     action={{href: url('rss.xml'), text: t('blog.rss')}}
   >
-    <ol class="blog-index" reversed>
-      {
-        posts.map((post, index) => (
-          <li>
-            <a class="post" href={url(`blog/${post.id}/`)}>
-              <span class="post-number wide" aria-hidden="true">
-                {String(posts.length - index).padStart(2, '0')}
-              </span>
-              <span class="post-body">
-                <span class="post-meta mono dim">
-                  <time datetime={formatIsoDate(post.published)}>
-                    {formatIsoDate(post.published)}
-                  </time>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {t('blog.readingTime', {minutes: post.readingMinutes})}
+    {
+      [...postsByYear].map(([year, yearPosts]) => (
+        <section class="blog-year">
+          <h2 class="year-heading">
+            <span class="wide">{year}</span>
+            <span class="mono dim">{yearPosts.length}</span>
+          </h2>
+          <ul>
+            {yearPosts.map((post) => (
+              <li>
+                <a class="post" href={url(`blog/${post.id}/`)}>
+                  <span class="post-text">
+                    <span class="post-title wide">{post.title}</span>
+                    {post.tagline && (
+                      <span class="post-tagline sub">{post.tagline}</span>
+                    )}
                   </span>
-                  {index === 0 && (
-                    <span class="chip post-latest">{t('blog.latest')}</span>
-                  )}
-                </span>
-                <span class="post-title wide">{post.title}</span>
-                {post.tagline && (
-                  <span class="post-tagline sub">{post.tagline}</span>
-                )}
-              </span>
-              <span class="post-arrow" aria-hidden="true">
-                ↗
-              </span>
-            </a>
-          </li>
-        ))
-      }
-    </ol>
+                  <time class="dim" datetime={formatIsoDate(post.published)}>
+                    {formatShortDate(post.published, t('lang'))}
+                  </time>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
   </Tile>
 </Base>
 
 <style>
-  .blog-index li + li {
-    border-top: 1px solid var(--line);
+  .blog-year {
+    margin-top: 32px;
+  }
+
+  .blog-year:first-of-type {
+    margin-top: 16px;
+  }
+
+  .year-heading {
+    align-items: baseline;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    font-size: 1rem;
+    justify-content: space-between;
+    padding-bottom: 6px;
   }
 
   .post {
-    align-items: center;
+    align-items: baseline;
     color: var(--text);
-    display: grid;
-    gap: 22px;
-    grid-template-columns: 4.5rem minmax(0, 1fr) auto;
-    padding: 18px 16px 18px 12px;
-    position: relative;
+    display: flex;
+    gap: 20px;
+    justify-content: space-between;
+    padding: 12px 0;
     text-decoration: none;
-    transition: background-color var(--hover-duration);
   }
 
-  .post::before {
-    background: var(--pink);
-    content: '';
-    inset: 0 auto 0 0;
-    position: absolute;
-    transform: scaleY(0);
-    transition: transform var(--hover-duration);
-    width: 3px;
-  }
-
-  .post-number {
-    -webkit-text-stroke: 1px var(--dim);
-    background: var(--rainbow);
-    background-clip: text;
-    color: var(--mantle);
-    font-size: 2.75rem;
-    font-weight: 700;
-    line-height: 1;
-    text-align: right;
-    transition:
-      color var(--hover-duration),
-      -webkit-text-stroke-color var(--hover-duration);
-  }
-
-  .post-body {
+  .post-text {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 2px;
     min-width: 0;
   }
 
-  .post-meta {
-    align-items: center;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .post-latest {
-    font-family: var(--font-sans);
-    font-size: 0.7rem;
-    letter-spacing: 0.04em;
-    padding: 0 6px;
-    text-transform: uppercase;
-  }
-
   .post-title {
-    font-size: 1.25rem;
-    line-height: 1.2;
+    font-size: 1.1rem;
     transition: color var(--hover-duration);
   }
 
   .post-tagline {
-    font-size: 0.98rem;
-    line-height: 1.4;
+    font-size: 0.95rem;
   }
 
-  .post-arrow {
-    color: var(--dim);
-    font-size: 1.4rem;
-    opacity: 0;
-    transform: translate(-8px, 8px);
-    transition:
-      opacity var(--hover-duration),
-      transform var(--hover-duration),
-      color var(--hover-duration);
+  .post time {
+    flex: none;
+    font-size: 0.9rem;
   }
 
-  .post:is(:hover, :focus-visible) {
-    background: var(--base);
-  }
-
-  .post:is(:hover, :focus-visible)::before {
-    transform: scaleY(1);
-  }
-
-  .post:is(:hover, :focus-visible) .post-number {
-    -webkit-text-stroke-color: transparent;
-    animation: rainbow 3s linear infinite;
-    color: transparent;
-  }
-
-  .post:is(:hover, :focus-visible) .post-title {
+  .post:hover .post-title {
     color: var(--pink);
-  }
-
-  .post:is(:hover, :focus-visible) .post-arrow {
-    color: var(--pink);
-    opacity: 1;
-    transform: none;
-  }
-
-  @media (max-width: 600px) {
-    .post {
-      gap: 14px;
-      grid-template-columns: 2.5rem minmax(0, 1fr);
-      padding-inline: 8px;
-    }
-
-    .post-number {
-      align-self: start;
-      font-size: 1.6rem;
-    }
-
-    .post-arrow {
-      display: none;
-    }
   }
 </style>

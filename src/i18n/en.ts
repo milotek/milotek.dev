@@ -76,8 +76,6 @@ export const EN_STRINGS = {
   'blog.description':
     'Really awful blogposts written by Milo Tek - someone who should have their keyboard taken away.',
   'blog.rss': 'rss ↗',
-  'blog.readingTime': '{minutes} min read',
-  'blog.latest': 'latest',
   'blog.back': 'all posts ↗',
   'rss.title': '{handle} blog',
   'rss.description': 'Terrible writing from milo@milotek.dev.',
