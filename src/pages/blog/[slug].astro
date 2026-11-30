@@ -25,7 +25,11 @@ const {Content} = await render(post.entry);
 const t = useTranslations(Astro.currentLocale);
 ---
 
-<Base title={post.title} description={post.title} type="article">
+<Base
+  title={post.title}
+  description={post.tagline ?? post.title}
+  type="article"
+>
   <Tile
     label={t('blog.title')}
     action={{href: url('blog/'), text: t('blog.back')}}

@@ -357,6 +357,13 @@ a.chip[aria-current='page'] {
   font-size: clamp(1.8rem, 5vw, 2.6rem);
 }
 
+.prose h1 + .tagline {
+  color: var(--sub);
+  font-size: 1.3rem;
+  line-height: 1.35;
+  margin-top: 0.5rem;
+}
+
 .prose h2 {
   font-size: 1.45rem;
   margin-top: 2.2rem;

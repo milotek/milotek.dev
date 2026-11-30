@@ -22,6 +22,7 @@ export async function GET(context: APIContext): Promise<Response> {
     trailingSlash: true,
     items: posts.map((post) => ({
       title: post.title,
+      description: post.tagline,
       pubDate: post.published,
       link: url(`blog/${post.id}/`),
     })),

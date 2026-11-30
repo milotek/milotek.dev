@@ -8,6 +8,7 @@ import {defineConfig} from 'astro/config';
 
 import {DEFAULT_LOCALE, LOCALES} from './src/i18n';
 import {calloutsPlugin} from './src/lib/callouts';
+import {taglinePlugin} from './src/lib/tagline';
 
 // Astro requires a default export for its configuration file.
 export default defineConfig({
@@ -24,7 +25,7 @@ export default defineConfig({
   integrations: [sitemap()],
   markdown: {
     processor: satteri({
-      mdastPlugins: [calloutsPlugin],
+      mdastPlugins: [calloutsPlugin, taglinePlugin],
     }),
   },
 });
