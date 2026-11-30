@@ -42,6 +42,19 @@ const RECENT_TRACK_COUNT = 25;
 const LIVE_POLL_MS = 30_000;
 const SPECTRUM_FPS = 10;
 const SPECTRUM_DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+/** How long a scrub snippet keeps playing after the pointer stops moving. */
+const SCRUB_GRAIN_MS = 90;
+/** How far playback may drift from the pointer before a scrub seeks again. */
+const SCRUB_DRIFT_SEC = 0.15;
+const SCRUB_MIN_RATE = 0.5;
+const SCRUB_MAX_RATE = 3;
+
+/** A drag across the waveform in progress. */
+interface Scrub {
+  readonly wasPlaying: boolean;
+  ratio: number;
+  lastMs: number;
+}
 
 /** Keeps only the most recent listen of each unique track, up to `maxCount`. */
 function deduplicateTracks(
@@ -167,6 +180,10 @@ function createWaveformPlayer(
   let nextBeatIndex = 0;
   let flash = 0;
   let lastTime = 0;
+  let isHovering = false;
+  let scrub: Scrub | undefined;
+  let grainTimer = 0;
+  let pendingSeekSec: number | undefined;
 
   let analyser: AnalyserNode | undefined;
   let bins: Uint8Array<ArrayBuffer> = new Uint8Array(0);
@@ -219,6 +236,10 @@ function createWaveformPlayer(
 
   const computeTargetHeight = (barIndex: number, nowMs: number): number => {
     const state = container.dataset.state;
+    // Hovering or scrubbing shows the whole song, so you can see where you'll land.
+    if ((isHovering || scrub) && staticShape) {
+      return staticShape[barIndex] ?? 0.1;
+    }
     const level = getBarLevel(barIndex, state);
     if (level !== undefined) {
       const peak = Math.max(level, (peaks[barIndex] ?? 0.25) * 0.995, 0.15);
@@ -238,8 +259,13 @@ function createWaveformPlayer(
       analyser.getByteFrequencyData(bins);
     }
 
-    const time = state === 'live' && liveStartMs ? getLiveTime() : audio.currentTime;
-    if (time < lastTime) {
+    const time = scrub
+      ? scrub.ratio * audio.duration
+      : state === 'live' && liveStartMs
+        ? getLiveTime()
+        : audio.currentTime;
+    // Jumping around while scrubbing would flash on every beat it skips.
+    if (time < lastTime || scrub) {
       const ahead = beats.findIndex((beatSec) => beatSec > time);
       nextBeatIndex = ahead < 0 ? beats.length : ahead;
     }
@@ -310,39 +336,134 @@ function createWaveformPlayer(
   });
 
   audio.addEventListener('playing', () => {
-    container.dataset.state = 'playing';
+    // Scrub snippets play and pause the audio without changing the player's state.
+    if (!scrub && !audio.paused) {
+      container.dataset.state = 'playing';
+    }
   });
   audio.addEventListener('ended', pause);
   audio.addEventListener('seeked', () => {
+    if (pendingSeekSec !== undefined) {
+      audio.currentTime = pendingSeekSec;
+      pendingSeekSec = undefined;
+      return;
+    }
     const ahead = beats.findIndex((beatSec) => beatSec > audio.currentTime);
     nextBeatIndex = ahead < 0 ? beats.length : ahead;
   });
 
-  waveform.addEventListener('pointermove', (event: PointerEvent) => {
-    waveform.style.setProperty('--hover', String(getPointerRatio(event)));
-  });
-  waveform.addEventListener('click', (event: MouseEvent) => {
-    if (!audio.duration) {
+  /** Seeks, queueing behind a seek in flight so a fast drag doesn't pile them up. */
+  const seekTo = (seconds: number): void => {
+    if (audio.seeking) {
+      pendingSeekSec = seconds;
+    } else {
+      audio.currentTime = seconds;
+    }
+  };
+
+  /** Seeking desyncs from the fake live clock, so the track becomes a normal player. */
+  const leaveLive = (): void => {
+    if (!isLive) {
       return;
     }
-    audio.currentTime = getPointerRatio(event) * audio.duration;
-    if (isLive) {
-      // Seeking desyncs from the fake live clock, so it becomes a normal player.
-      isLive = false;
-      container.removeAttribute('data-live');
-      audio.loop = false;
-      if (audio.paused) {
-        pause();
-      } else {
-        playButton.setAttribute('aria-label', strings.pause);
-      }
+    isLive = false;
+    container.removeAttribute('data-live');
+    audio.loop = false;
+    if (audio.paused) {
+      pause();
+    } else {
+      playButton.setAttribute('aria-label', strings.pause);
+    }
+  };
+
+  /** Plays a short, pitch-shifted snippet at `seconds`, like dragging a tape head. */
+  const playGrain = (seconds: number, speed: number): void => {
+    if (Math.abs(audio.currentTime - seconds) > SCRUB_DRIFT_SEC) {
+      seekTo(seconds);
+    }
+    audio.preservesPitch = false;
+    audio.playbackRate = Math.min(SCRUB_MAX_RATE, Math.max(SCRUB_MIN_RATE, speed));
+    if (audio.paused) {
+      audio.play().catch(() => {});
+    }
+    window.clearTimeout(grainTimer);
+    grainTimer = window.setTimeout(() => {
+      audio.pause();
+    }, SCRUB_GRAIN_MS);
+  };
+
+  /** Drops any scrub in progress and puts playback speed back to normal. */
+  const stopScrubbing = (): Scrub | undefined => {
+    const ended = scrub;
+    scrub = undefined;
+    window.clearTimeout(grainTimer);
+    audio.playbackRate = 1;
+    audio.preservesPitch = true;
+    return ended;
+  };
+
+  waveform.addEventListener('pointerenter', () => {
+    isHovering = true;
+    // Load the song's length up front so the first drag can seek.
+    if (
+      previewUrl &&
+      audio.preload === 'none' &&
+      audio.readyState === HTMLMediaElement.HAVE_NOTHING &&
+      container.dataset.state !== 'loading'
+    ) {
+      audio.preload = 'metadata';
+      audio.load();
     }
   });
+  waveform.addEventListener('pointerleave', () => {
+    isHovering = false;
+  });
+
+  waveform.addEventListener('pointerdown', (event: PointerEvent) => {
+    if (!audio.duration || event.button !== 0) {
+      return;
+    }
+    leaveLive();
+    waveform.setPointerCapture(event.pointerId);
+    const ratio = getPointerRatio(event);
+    scrub = {wasPlaying: !audio.paused, ratio, lastMs: event.timeStamp};
+    seekTo(ratio * audio.duration);
+  });
+
+  waveform.addEventListener('pointermove', (event: PointerEvent) => {
+    const ratio = getPointerRatio(event);
+    waveform.style.setProperty('--hover', String(ratio));
+    if (!scrub || ratio === scrub.ratio) {
+      return;
+    }
+    const elapsedSec = Math.max(0.001, (event.timeStamp - scrub.lastMs) / 1000);
+    const speed = (Math.abs(ratio - scrub.ratio) * audio.duration) / elapsedSec;
+    scrub.ratio = ratio;
+    scrub.lastMs = event.timeStamp;
+    playGrain(ratio * audio.duration, speed);
+  });
+
+  const endScrub = (): void => {
+    const ended = stopScrubbing();
+    if (!ended) {
+      return;
+    }
+    seekTo(ended.ratio * audio.duration);
+    if (ended.wasPlaying) {
+      audio.play().catch(pause);
+    } else {
+      audio.pause();
+    }
+  };
+  waveform.addEventListener('pointerup', endScrub);
+  waveform.addEventListener('pointercancel', endScrub);
 
   window.requestAnimationFrame(renderFrame);
 
   return (foundUrl?: string, liveSinceSec?: number) => {
     const wasListening = isLive && !audio.paused;
+    stopScrubbing();
+    pendingSeekSec = undefined;
     pause();
     container.dataset.state = 'idle';
     isLive = liveSinceSec !== undefined && Boolean(foundUrl);
