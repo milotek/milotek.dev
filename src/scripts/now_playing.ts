@@ -1,14 +1,34 @@
 /**
- * @fileoverview Last.fm "Now Playing" widget with audio preview playback and
- * real-time Web Audio spectrum visualization.
+ * @fileoverview ListenBrainz "Now Playing" widget with audio preview playback
+ * and real-time Web Audio spectrum visualization.
  */
 
-interface LastFmTrack {
+interface RecentTrack {
   readonly name: string;
+  readonly artist: string;
   readonly url: string;
-  readonly artist: {readonly '#text': string};
-  readonly image?: ReadonlyArray<{readonly size: string; readonly '#text': string}>;
-  readonly date?: {readonly uts: string};
+  readonly coverUrl?: string;
+  /** Unix timestamp in seconds when scrobbled; omitted while playing live. */
+  readonly listenedAt?: number;
+}
+
+interface ListenBrainzListen {
+  readonly listened_at?: number;
+  readonly playing_now?: boolean;
+  readonly track_metadata?: {
+    readonly artist_name?: string;
+    readonly track_name?: string;
+    readonly mbid_mapping?: {
+      readonly caa_id?: number;
+      readonly caa_release_mbid?: string;
+    };
+  };
+}
+
+interface ListenBrainzResponse {
+  readonly payload?: {
+    readonly listens?: readonly ListenBrainzListen[];
+  };
 }
 
 interface NowPlayingStrings {
@@ -29,15 +49,14 @@ interface TrackAnalysis {
   readonly spectrum?: string;
 }
 
-const LASTFM_API_URL = 'https://ws.audioscrobbler.com/2.0/';
+const LISTENBRAINZ_API_URL = 'https://api.listenbrainz.org/1';
 const AUDIO_ARCHIVE_URL = 'https://files.tek.rip/Downloads/randomsongslol/';
 
 const TIME_DIVISORS: readonly number[] = [60, 60, 24, 7, 4.35, 12];
 const FRESHNESS_MS_PER_PERCENT = 36_000;
 const WAVEFORM_BARS = 14;
 const FFT_SIZE = 2048;
-const LASTFM_DEFAULT_COVER_ID = '2a96cbd8b46e442fc41c2b86b821562f';
-const LASTFM_FETCH_LIMIT = '50';
+const LISTENBRAINZ_FETCH_LIMIT = 50;
 const RECENT_TRACK_COUNT = 50;
 const LIVE_POLL_MS = 30_000;
 const SPECTRUM_FPS = 10;
@@ -58,14 +77,14 @@ interface Scrub {
 
 /** Keeps only the most recent listen of each unique track, up to `maxCount`. */
 function deduplicateTracks(
-  tracks: readonly LastFmTrack[],
+  tracks: readonly RecentTrack[],
   maxCount: number,
-): LastFmTrack[] {
+): RecentTrack[] {
   const seen = new Set<string>();
-  const unique: LastFmTrack[] = [];
+  const unique: RecentTrack[] = [];
 
   for (const track of tracks) {
-    const key = `${track.artist['#text']}\0${track.name}`.toLowerCase();
+    const key = `${track.artist}\0${track.name}`.toLowerCase();
     if (seen.has(key)) {
       continue;
     }
@@ -103,13 +122,13 @@ function formatClock(seconds: number): string {
 }
 
 /** Where minipc keeps a track's files in the audio archive, minus the extension. */
-function archiveUrl(track: LastFmTrack): string {
-  const name = `${track.artist['#text']} - ${track.name}`.replace(/[/\\:*?"<>|]/g, '');
+function archiveUrl(track: RecentTrack): string {
+  const name = `${track.artist} - ${track.name}`.replace(/[/\\:*?"<>|]/g, '');
   return AUDIO_ARCHIVE_URL + encodeURIComponent(name);
 }
 
 /** Checks whether a matching preview exists in the static audio archive. */
-async function findPreviewUrl(track: LastFmTrack): Promise<string | undefined> {
+async function findPreviewUrl(track: RecentTrack): Promise<string | undefined> {
   const candidate = `${archiveUrl(track)}.m4a`;
   const response = await fetch(candidate, {method: 'HEAD'});
   return response.ok ? candidate : undefined;
@@ -522,49 +541,82 @@ function createWaveformPlayer(
   };
 }
 
-/** Fetches the most recent Last.fm listens, now playing first. */
-async function fetchRecentTracks(user: string, apiKey: string): Promise<readonly LastFmTrack[]> {
-  const query = new URLSearchParams({
-    method: 'user.getrecenttracks',
-    user,
-    api_key: apiKey,
-    format: 'json',
-    limit: LASTFM_FETCH_LIMIT,
-  });
-  const response = await fetch(`${LASTFM_API_URL}?${query.toString()}`);
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
+/** Converts a ListenBrainz listen entry into a widget track, if complete. */
+function parseListen(listen: ListenBrainzListen, isLive: boolean): RecentTrack | undefined {
+  const meta = listen.track_metadata;
+  const name = meta?.track_name?.trim();
+  const artist = meta?.artist_name?.trim();
+  if (!name || !artist) {
+    return undefined;
   }
-  const payload = (await response.json()) as {
-    recenttracks?: {track?: readonly LastFmTrack[]};
+  const caaReleaseMbid = meta?.mbid_mapping?.caa_release_mbid;
+  const caaId = meta?.mbid_mapping?.caa_id;
+  const coverUrl =
+    caaReleaseMbid && caaId
+      ? `https://archive.org/download/mbid-${caaReleaseMbid}/mbid-${caaReleaseMbid}-${caaId}_thumb500.jpg`
+      : undefined;
+  return {
+    name,
+    artist,
+    url: `https://www.last.fm/music/${encodeURIComponent(artist)}/_/${encodeURIComponent(name)}`,
+    coverUrl,
+    listenedAt: isLive || listen.playing_now ? undefined : listen.listened_at,
   };
-  return payload.recenttracks?.track ?? [];
+}
+
+/** Fetches the most recent ListenBrainz listens, now playing first. */
+async function fetchRecentTracks(user: string): Promise<readonly RecentTrack[]> {
+  const encodedUser = encodeURIComponent(user);
+  const [nowPlayingPayload, listensResponse] = await Promise.all([
+    fetch(`${LISTENBRAINZ_API_URL}/user/${encodedUser}/playing-now`)
+      .then((res) => (res.ok ? (res.json() as Promise<ListenBrainzResponse>) : undefined))
+      .catch(() => undefined),
+    fetch(`${LISTENBRAINZ_API_URL}/user/${encodedUser}/listens?count=${LISTENBRAINZ_FETCH_LIMIT}`),
+  ]);
+  if (!listensResponse.ok) {
+    throw new Error(`HTTP ${listensResponse.status}`);
+  }
+  const listensPayload = (await listensResponse.json()) as ListenBrainzResponse;
+
+  const tracks: RecentTrack[] = [];
+  const liveRaw = nowPlayingPayload?.payload?.listens?.[0];
+  const live = liveRaw ? parseListen(liveRaw, true) : undefined;
+  if (live) {
+    tracks.push(live);
+  }
+  for (const item of listensPayload.payload?.listens ?? []) {
+    const parsed = parseListen(item, false);
+    if (parsed) {
+      tracks.push(parsed);
+    }
+  }
+  return tracks;
 }
 
 /**
- * When the now-playing track started, in Unix seconds, as minipc saw it. last.fm
- * can't tell: a scrobble only appears part-way through, and skips leave no trace.
+ * When the now-playing track started, in Unix seconds, as minipc saw it.
+ * ListenBrainz can't tell: skips leave no trace and live updates have no start time.
  */
-async function fetchLiveStart(recent: readonly LastFmTrack[]): Promise<number | undefined> {
+async function fetchLiveStart(recent: readonly RecentTrack[]): Promise<number | undefined> {
   const [live] = recent;
-  if (!live || live.date) {
+  if (!live || live.listenedAt !== undefined) {
     return undefined;
   }
   const saved = await fetch(`${AUDIO_ARCHIVE_URL}live.json`, {cache: 'no-store'})
     .then((res) => res.json() as Promise<{track: string; since: number}>)
     .catch(() => undefined);
-  return saved?.track === `${live.artist['#text']} - ${live.name}` ? saved.since : undefined;
+  return saved?.track === `${live.artist} - ${live.name}` ? saved.since : undefined;
 }
 
 /** Identifies one listen, so a live track that gets scrobbled counts as changed. */
-function listenKey(track?: LastFmTrack): string {
-  return `${track?.name}\0${track?.artist['#text']}\0${track?.date?.uts}`;
+function listenKey(track?: RecentTrack): string {
+  return `${track?.name}\0${track?.artist}\0${track?.listenedAt}`;
 }
 
-/** Fetches recent Last.fm tracks and hydrates a `.now-playing` widget root. */
+/** Fetches recent ListenBrainz tracks and hydrates a `.now-playing` widget root. */
 async function hydrateWidget(root: HTMLElement): Promise<void> {
-  const {user, key: apiKey, strings: rawStrings} = root.dataset;
-  if (!user || !apiKey || !rawStrings) {
+  const {user, strings: rawStrings} = root.dataset;
+  if (!user || !rawStrings) {
     return;
   }
 
@@ -579,7 +631,7 @@ async function hydrateWidget(root: HTMLElement): Promise<void> {
   }
 
   try {
-    let recent = await fetchRecentTracks(user, apiKey);
+    let recent = await fetchRecentTracks(user);
     let tracks = deduplicateTracks(recent, RECENT_TRACK_COUNT);
     let liveSince = await fetchLiveStart(recent);
     const latest = tracks[0];
@@ -591,22 +643,19 @@ async function hydrateWidget(root: HTMLElement): Promise<void> {
     let current = latest;
     let hasPreview = false;
 
-    const showTrack = (selected: LastFmTrack): void => {
+    const showTrack = (selected: RecentTrack): void => {
       current = selected;
       const link = document.createElement('a');
       link.href = selected.url;
       link.textContent = selected.name;
       trackEl.replaceChildren(link);
       trackEl.title = selected.name;
-      artistEl.textContent = selected.artist['#text'];
+      artistEl.textContent = selected.artist;
 
-      const rawCover = selected.image?.find((img) => img.size === 'extralarge')?.['#text'];
-      // SoundCloud scrobbles have no last.fm cover, so use the one minipc saved.
-      const coverUrl =
-        rawCover && !rawCover.includes(LASTFM_DEFAULT_COVER_ID)
-          ? rawCover
-          : `${archiveUrl(selected)}.jpg`;
-      artLink.style.backgroundImage = `url("${coverUrl}")`;
+      const archiveCover = `${archiveUrl(selected)}.jpg`;
+      artLink.style.backgroundImage = selected.coverUrl
+        ? `url("${selected.coverUrl}"), url("${archiveCover}")`
+        : `url("${archiveCover}")`;
       artLink.href = selected.url;
 
       hasPreview = false;
@@ -614,7 +663,7 @@ async function hydrateWidget(root: HTMLElement): Promise<void> {
         (found) => {
           if (current === selected) {
             hasPreview = Boolean(found);
-            loadPreview(found, selected.date ? undefined : liveSince);
+            loadPreview(found, selected.listenedAt !== undefined ? undefined : liveSince);
           }
         },
         () => {
@@ -626,16 +675,17 @@ async function hydrateWidget(root: HTMLElement): Promise<void> {
 
       recentList.replaceChildren(
         ...tracks.map((track) => {
-          const timestampMs = track.date ? Number(track.date.uts) * 1000 : Date.now();
+          const timestampMs =
+            track.listenedAt !== undefined ? track.listenedAt * 1000 : Date.now();
           const freshness = Math.max(0, 100 - (Date.now() - timestampMs) / FRESHNESS_MS_PER_PERCENT);
 
           const button = document.createElement('button');
           button.type = 'button';
-          button.textContent = `${track.name} - ${track.artist['#text']}`;
+          button.textContent = `${track.name} - ${track.artist}`;
           button.classList.toggle('is-selected', track === selected);
 
           const age = document.createElement('span');
-          age.textContent = ` ${track.date ? formatRelativeAge(timestampMs, strings) : strings.live}`;
+          age.textContent = ` ${track.listenedAt !== undefined ? formatRelativeAge(timestampMs, strings) : strings.live}`;
           age.style.color = `color-mix(in oklab, var(--green) ${freshness}%, var(--dim))`;
           button.append(age);
 
@@ -667,7 +717,7 @@ async function hydrateWidget(root: HTMLElement): Promise<void> {
         return;
       }
       void (async () => {
-        const fresh = await fetchRecentTracks(user, apiKey);
+        const fresh = await fetchRecentTracks(user);
         if (fresh[0] && (!hasPreview || listenKey(fresh[0]) !== listenKey(tracks[0]))) {
           recent = fresh;
           tracks = deduplicateTracks(recent, RECENT_TRACK_COUNT);

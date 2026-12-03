@@ -2,10 +2,9 @@
  * @fileoverview Site-wide identity, social links, and 88x31 web buttons.
  */
 
-/** Configuration for the Last.fm integration. */
-export interface LastFmConfig {
+/** Configuration for the ListenBrainz now-playing integration. */
+export interface ListenBrainzConfig {
   readonly user: string | undefined;
-  readonly apiKey: string | undefined;
 }
 
 /** Core site identity and external account metadata. */
@@ -16,7 +15,7 @@ export interface SiteConfig {
   readonly cvUrl: string;
   readonly githubUsername: string;
   readonly repoUrl: string;
-  readonly lastfm: LastFmConfig;
+  readonly listenbrainz: ListenBrainzConfig;
   readonly spotifyUrl: string;
 }
 
@@ -46,9 +45,9 @@ export const SITE: SiteConfig = {
   cvUrl: 'https://github.com/milotek/milotek/raw/main/CV.pdf',
   githubUsername: 'milotek',
   repoUrl: 'https://github.com/milotek/milotek.dev',
-  lastfm: {
-    user: import.meta.env.PUBLIC_LASTFM_USER as string | undefined,
-    apiKey: import.meta.env.PUBLIC_LASTFM_API_KEY as string | undefined,
+  listenbrainz: {
+    user: (import.meta.env.PUBLIC_LISTENBRAINZ_USER ??
+      import.meta.env.PUBLIC_LASTFM_USER) as string | undefined,
   },
   spotifyUrl: 'https://open.spotify.com/user/31zsvravykeeizwyelb673odcu4q',
 };

@@ -3,8 +3,8 @@ import {SITE} from '../config';
 import {useTranslations} from '../i18n';
 
 const t = useTranslations(Astro.currentLocale);
-const {user, apiKey} = SITE.lastfm;
-const isConfigured = Boolean(user && apiKey);
+const {user} = SITE.listenbrainz;
+const isConfigured = Boolean(user);
 
 const WAVEFORM_GRADIENT_TOKENS = [
   'rosewater',
@@ -33,7 +33,7 @@ const widgetStrings = {
   pause: t('nowPlaying.pause'),
   mute: t('nowPlaying.mute'),
   unmute: t('nowPlaying.unmute'),
-  broke: t('error.broke', {what: 'last.fm'}),
+  broke: t('error.broke', {what: 'listenbrainz'}),
 };
 ---
 
@@ -43,7 +43,6 @@ const widgetStrings = {
       <div
         class="now-playing"
         data-user={user}
-        data-key={apiKey}
         data-strings={JSON.stringify(widgetStrings)}
       >
         <a class="album-art" aria-hidden="true" tabindex="-1" />
