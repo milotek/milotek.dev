@@ -15,10 +15,13 @@ To be fair, Reddit has already been ganked for what it was worth. Just ask any L
 ## Actually wait who cares lmao
 - Reddit is like a good 40% bots and that % is only going to tick up over time. [This is what Reddit wants](https://files.tek.rip/Pictures/based_anon.webp). They benefit from this.
 - The platform is dead anyway and not only has the objective quality of posts gone down significantly over time (as those with a molecule of intelligence [realised it was about to become a shitfest](https://en.wikipedia.org/wiki/Reddit_API_controversy)),
-- It's [70% botted posts, comments and upvotes, mainly from people buying accounts trying to not-so-subtly promote their product, or AI SEO farms](obsidian://open?vault=gVault&file=Personal%2FBlogs%2Fgoogle_search_enshittification), since Gemini ranks Reddit as a whole as a good source.
+- It's [70% botted posts, comments and upvotes, mainly from people buying accounts trying to not-so-subtly promote their product, or AI SEO farms](/blog/google-search-enshittification/), since Gemini ranks Reddit as a whole as a good source.
 - They censored the site to death (no source, just look into it, it's obvious if you used it before, say, 2019).
 
 Also this guy puts into words what I was gonna say pretty well! It's bots all down the chain. Pretty ironic considering their [tagline](https://files.tek.rip/Pictures/lying_ass_tagline.webp)...
+
+![Anon on Reddit hiding post histories to hide its bots](https://files.tek.rip/Pictures/based_anon.webp)
+
 ## Flogging a dead horse
 I don't really give a fuck *anymore*, but about 3 years ago, they perma-banned my account, which had 60,000 karma, and was 7 years old. Suspiciously, though, they didn't remove the *content* of my posts - only remove the poster ID. So now all my posts attributed me as the unidentifiable "*\[deleted]*". 
 
