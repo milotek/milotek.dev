@@ -20,7 +20,7 @@ To be fair, Reddit has already been ganked for what it was worth. Just ask any L
 
 Also this guy puts into words what I was gonna say pretty well! It's bots all down the chain. Pretty ironic considering their [tagline](https://files.tek.rip/Pictures/lying_ass_tagline.webp)...
 
-![Anon on Reddit hiding post histories to hide its bots](https://files.tek.rip/Pictures/based_anon.webp)
+![Anon on corpos and normies killing Reddit](https://files.tek.rip/Pictures/reddit_dies.webp)
 
 ## Flogging a dead horse
 I don't really give a fuck *anymore*, but about 3 years ago, they perma-banned my account, which had 60,000 karma, and was 7 years old. Suspiciously, though, they didn't remove the *content* of my posts - only remove the poster ID. So now all my posts attributed me as the unidentifiable "*\[deleted]*". 
